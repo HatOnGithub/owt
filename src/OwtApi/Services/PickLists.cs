@@ -6,7 +6,7 @@ using static OwtApi.Helpers.Json;
 namespace OwtApi.Services;
 
 /// <summary>
-/// Saved sales-order requirements and consumption-derived progress, without stock reservations.
+/// Saved sales-order requirements, reservations and consumption-derived progress.
 /// Pending consumes count toward the allowance before another pick can be staged.
 /// </summary>
 public static class PickLists
@@ -38,6 +38,12 @@ public static class PickLists
         var list = state.Map("pick_lists")[data.I("order_id").ToString()];
         Require(list is not null, "Save the pick list first");
         var progress = Progress(state, list!);
+        Require(
+            !state
+                .Map("items")
+                .Any(pair => pair.Value!["reservation"].I("order_id") == data.I("order_id")),
+            "Release order reservations before manual completion"
+        );
         Require(progress.S("status") is "open" or "in_progress", "Pick list is already complete");
         Require(
             ((JsonArray)progress["lines"]!).All(line => line!.I("pending") == 0),
@@ -68,11 +74,13 @@ public static class PickLists
         var pickedTotal = 0;
         var remainingTotal = 0.0;
         var pendingTotal = 0;
+        var reservedTotal = 0;
         foreach (var group in ((JsonArray)list["lines"]!).GroupBy(line => line!.I("product_id")))
         {
             var requested = group.Sum(line => line!["qty"]!.GetValue<double>());
             var picked = 0;
             var pending = 0;
+            var reserved = OrderReservations.Reserved(state, list.I("order_id"), group.Key);
             foreach (
                 var item in state
                     .Map("items")
@@ -103,6 +111,7 @@ public static class PickLists
                     ("requested", requested),
                     ("picked", picked),
                     ("pending", pending),
+                    ("reserved", reserved),
                     ("manual", manual),
                     ("remaining", Math.Max(0, remaining - manual))
                 )
@@ -110,12 +119,13 @@ public static class PickLists
             pickedTotal += picked;
             remainingTotal += remaining;
             pendingTotal += pending;
+            reservedTotal += reserved;
         }
         output["lines"] = lines;
         if (list.S("status") != "manually_completed")
             output["status"] =
                 remainingTotal == 0 && pendingTotal == 0 ? "completed"
-                : pickedTotal > 0 || pendingTotal > 0 ? "in_progress"
+                : pickedTotal > 0 || pendingTotal > 0 || reservedTotal > 0 ? "in_progress"
                 : "open";
         return output;
     }

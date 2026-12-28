@@ -425,6 +425,38 @@ function owt_api_post($action, $data) {
         }
         return ['complete' => $complete, 'results' => $results];
     }
+    if ($action === 'order-reserve' || $action === 'order-release') {
+        owt_api_permit(owt_orders_right($user));
+        $orderId = owt_api_int($data, 'order_id');
+        owt_check_reference($db, $user, 'salesorder', $orderId);
+        $codes = owt_workflow_codes($data['codes'] ?? []);
+        $state = owt_load_state();
+        foreach ($codes as $code) {
+            owt_require_item_visible($db, $state['items'][$code] ?? []);
+        }
+        $fields = ['order_id' => $orderId, 'codes' => $codes];
+        if ($action === 'order-reserve') {
+            $wid = owt_api_int($data, 'warehouse_id');
+            if (!isset(owt_warehouses($db)[$wid])) {
+                throw new InvalidArgumentException('Unknown warehouse');
+            }
+            $order = owt_order_lines($db, $orderId);
+            if (
+                in_array(
+                    (int) ($order['order']->status ?? ($order['order']->statut ?? 0)),
+                    [Commande::STATUS_CANCELED, Commande::STATUS_CLOSED],
+                    true,
+                )
+            ) {
+                throw new InvalidArgumentException(
+                    'Cannot reserve for a cancelled or closed order',
+                );
+            }
+            $fields['warehouse_id'] = $wid;
+            $fields['lines'] = $order['lines'];
+        }
+        return owt_command($action, $fields);
+    }
     if ($action === 'pick-list-save' || $action === 'pick-list-complete') {
         owt_api_permit(owt_orders_right($user));
         $orderId = owt_api_int($data, 'order_id');
@@ -649,6 +681,8 @@ function owt_api_post($action, $data) {
     if ($ref !== '') {
         owt_check_reference($db, $user, $ref, $refId);
     }
+    $orderLines =
+        $kind === 'consume' && $ref === 'salesorder' ? owt_order_lines($db, $refId)['lines'] : null;
     if ($kind === 'checkout') {
         owt_api_permit(owt_stock_write_right($user));
         owt_ensure_personal_warehouse($db, $user, $person, $users);
@@ -695,6 +729,7 @@ function owt_api_post($action, $data) {
                         'reference_type' => $ref,
                         'reference_id' => $refId,
                         'pick_list' => $pick,
+                        'order_lines' => $orderLines,
                     ],
                     $warehouses,
                 );

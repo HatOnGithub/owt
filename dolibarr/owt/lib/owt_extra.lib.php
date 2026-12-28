@@ -100,7 +100,7 @@ function owt_order_lines($db, $id, $type = 'salesorder') {
     }
     return ['order' => $cmd, 'lines' => $out];
 }
-/** Greedy allocation by existing bin code, tracked individually; independent stock amounts (no reservations). */
+/** Propose picks from visible stock, honoring order reservations before greedy bin allocation. */
 function owt_pick_proposal($lines, $items, $wid, $products, $orderId = 0) {
     return owt_command('query-pick', [
         'lines' => $lines,

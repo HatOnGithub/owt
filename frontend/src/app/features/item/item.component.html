@@ -1,6 +1,15 @@
 @if (item(); as item) {
   <h1>{{ api.itemName(item) }}</h1>
   <p class="subtitle">QR {{ item.code }} · {{ item.type }}</p>
+  @if (item.reservation) {
+    <p class="alert">
+      {{ 'Reserved for customer order' | t }}
+      @if (item.reservation.order_id; as orderId) {
+        <owt-native-link type="salesorder" [id]="orderId" [label]="'Customer order' | t" />
+        <a routerLink="/picking">{{ 'Manage order reservations' | t }}</a>
+      }
+    </p>
+  }
   @if (item.physical_bin_id) {
     <p>
       <a routerLink="/bins" [queryParams]="{ bin_id: item.physical_bin_id }">

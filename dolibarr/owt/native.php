@@ -80,11 +80,15 @@ try {
 
 // Use the native shell, retaining the warehouse/product navigation and extension tabs.
 $langs->load('owt@owt');
-llxHeader('', owt_t('QR entries') . ' - ' . $target['ref']);
+$title =
+    $kind === 'salesorder'
+        ? owt_translation_text('OWTOrderItems', 'Reserved / issued items')
+        : owt_t('QR entries');
+llxHeader('', $title . ' - ' . $target['ref']);
 if ($head) {
-    print dol_get_fiche_head($head, 'owt', owt_t('QR entries'), -1, 'barcode');
+    print dol_get_fiche_head($head, 'owt', $title, -1, 'barcode');
 }
-print '<h1>' . owt_h(owt_t('QR entries')) . ': ' . owt_h($target['ref']) . '</h1>';
+print '<h1>' . owt_h($title) . ': ' . owt_h($target['ref']) . '</h1>';
 print '<form method="get"><input type="hidden" name="kind" value="' .
     owt_h($kind) .
     '"><input type="hidden" name="id" value="' .
@@ -147,11 +151,13 @@ foreach ($items as $code => $item) {
     $status =
         !empty($item['pending_operation']) || !empty($item['pending_handoff'])
             ? 'Pending'
-            : (isset($item['checkout'])
-                ? 'On loan'
-                : ($item['status'] === 'consumed'
-                    ? 'Consumed'
-                    : 'In stock'));
+            : (!empty($item['reservation'])
+                ? 'Reserved'
+                : (isset($item['checkout'])
+                    ? 'On loan'
+                    : ($item['status'] === 'consumed'
+                        ? 'Consumed'
+                        : 'In stock')));
     print '<tr class="oddeven"><td><a href="' .
         owt_h(owt_app_link('items/' . rawurlencode($code))) .
         '">' .

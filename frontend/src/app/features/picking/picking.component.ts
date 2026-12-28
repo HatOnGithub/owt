@@ -75,6 +75,27 @@ export class PickingComponent implements OnInit {
   protected completing = 0;
   protected completionReason = '';
 
+  protected reservedItems(orderId: number) {
+    return this.api.items().filter(item => item.reservation?.order_id === orderId);
+  }
+
+  protected async releaseReservation(orderId: number, code: string): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.api.command('order-release', { order_id: orderId, codes: [code] });
+      await this.api.refresh();
+      await this.loadLists();
+      this.rows.set([]);
+      this.previewed.set(false);
+    } catch (error) {
+      this.error.set(this.api.message(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   ngOnInit(): void {
     if (this.api.context()!.permissions.orders) void this.loadLists();
   }

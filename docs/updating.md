@@ -95,6 +95,9 @@ The file must exist; a missing or invalid file prevents startup. Existing `AppSe
 2. Update the service manager to launch the new `OwtApi.dll`, retaining the configuration file environment variable, account and listener URL.
 3. Install the matching module ZIP through Dolibarr's external-module installer, or replace only `htdocs/custom/owt` with the new module files. Keep the Dolibarr documents directory and database.
 4. If the release changes module tables, tabs, hooks or menus, disable and re-enable Open Warehouse Tracker in Dolibarr's module setup. Do not uninstall its database data or delete module settings.
+
+   This update adds the customer-order **Reserved / issued items** tab and native PDF annotations. Disable and re-enable the module once to register them, then regenerate any order or packing PDFs that should include serial assignments. Existing PDF files remain unchanged.
+
 5. Start the service. Check `/health`, then open Open Warehouse Tracker and select **Refresh**. Confirm that the saved module service URL and key still match.
 6. Reload the browser. Restart PHP workers if their opcode cache retains old files.
 

@@ -110,6 +110,10 @@ function owt_related_items($items, $kind, $id) {
             case 'user':
                 return (int) (((array) ($item['checkout'] ?? []))['user_id'] ?? 0) === $id;
             case 'salesorder':
+                $reservation = (array) ($item['reservation'] ?? []);
+                if ((int) ($reservation['order_id'] ?? 0) === $id) {
+                    return true;
+                }
             case 'production':
             case 'shipment':
                 foreach ($item['consumption_log'] ?? [] as $entry) {
@@ -127,6 +131,15 @@ function owt_related_items($items, $kind, $id) {
 
 /** Keep the native tab strip, including other installed warehouse extensions. */
 function owt_related_head($target) {
+    if ($target['kind'] === 'salesorder') {
+        require_once DOL_DOCUMENT_ROOT . '/commande/class/commande.class.php';
+        require_once DOL_DOCUMENT_ROOT . '/core/lib/order.lib.php';
+        $order = new Commande($GLOBALS['db']);
+        if ($order->fetch($target['id']) <= 0) {
+            throw new DomainException('Native object is inaccessible');
+        }
+        return commande_prepare_head($order);
+    }
     if ($target['kind'] === 'warehouse') {
         require_once DOL_DOCUMENT_ROOT . '/core/lib/stock.lib.php';
         return stock_prepare_head($target['object']);

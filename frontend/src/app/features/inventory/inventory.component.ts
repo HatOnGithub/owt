@@ -18,6 +18,7 @@ export class InventoryComponent {
   protected readonly statusClasses: Record<string, string> = {
     Pending: 'badge-warning',
     'On loan': 'badge-info',
+    Reserved: 'badge-info',
     Consumed: 'badge-dark',
     Unassigned: 'badge-secondary',
     'In stock': 'badge-success',
@@ -100,9 +101,11 @@ export class InventoryComponent {
         ? 'On loan'
         : item.status === 'consumed'
           ? 'Consumed'
-          : item.type === 'unassigned'
-            ? 'Unassigned'
-            : 'In stock';
+          : item.reservation
+            ? 'Reserved'
+            : item.type === 'unassigned'
+              ? 'Unassigned'
+              : 'In stock';
   }
   protected exportCsv(): void {
     const context = this.api.context()!;

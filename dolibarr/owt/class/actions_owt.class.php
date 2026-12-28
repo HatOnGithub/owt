@@ -1,5 +1,5 @@
 <?php
-/** Native cards remain independent of the QR service until a link is opened. */
+/** Native navigation and read-only serial annotations for generated sales documents. */
 class ActionsOwt {
     public $resprints = '';
     public $results = [];
@@ -10,6 +10,44 @@ class ActionsOwt {
 
     public function __construct($db) {
         $this->db = $db;
+    }
+
+    public function beforePDFCreation($parameters, &$object, &$action, $hookmanager = null) {
+        global $user;
+        $document = $object;
+        if (
+            !in_array($document->element ?? '', ['commande', 'shipping'], true) ||
+            empty($document->id) ||
+            !empty($document->specimen)
+        ) {
+            return 0;
+        }
+        require_once __DIR__ . '/../lib/owt.lib.php';
+        require_once __DIR__ . '/../lib/owt_order_documents.lib.php';
+        if (!owt_permission_right($user, 'print')) {
+            return 0;
+        }
+        try {
+            owt_check_reference(
+                $this->db,
+                $user,
+                $document->element === 'commande' ? 'salesorder' : 'shipment',
+                (int) $document->id,
+            );
+            $view = owt_browser_inventory($this->db);
+            $groups = owt_document_serials($document, $view['state']['items']);
+            if ($groups) {
+                // Native write_file() receives its object by value. Decorate a clone for this PDF only.
+                $object = clone $document;
+                $object->lines = owt_document_lines($document, $groups, $parameters['outputlangs']);
+            }
+        } catch (Throwable $error) {
+            dol_syslog('OWT document serials: ' . $error->getMessage(), LOG_ERR);
+            $this->error = owt_t('Unable to load serial assignments. PDF generation was stopped.');
+            // Some native templates ignore a negative hook return: stop before writing a misleading PDF.
+            throw new RuntimeException($this->error, 0, $error);
+        }
+        return 0;
     }
 
     public function addMoreActionsButtons($parameters, &$object, &$action, $hookmanager = null) {

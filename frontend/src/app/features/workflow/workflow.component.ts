@@ -14,7 +14,7 @@ import { CaptureComponent } from '@shared/scanner/capture.component';
 import { LookupComponent } from '@shared/lookup/lookup.component';
 import { LocationFieldsComponent } from '@shared/location-fields/location-fields.component';
 import { InventoryService } from '@services/inventory.service';
-import { available, Item, OperationResult, PickRow } from '@core/models/inventory';
+import { available, Item, OperationResult, PickList, PickRow } from '@core/models/inventory';
 import { Subscription, combineLatest } from 'rxjs';
 import {
   faArrowLeft,
@@ -81,6 +81,7 @@ export class WorkflowComponent implements OnDestroy {
   protected pickOrder = 0;
   protected pickWarehouse = 0;
   protected pickRows = signal<PickRow[] | null>(null);
+  protected reservationList = signal<PickList | null>(null);
   protected pickBusy = signal(false);
   private pickGeneration = 0;
   private routeKey = '';
@@ -93,13 +94,35 @@ export class WorkflowComponent implements OnDestroy {
     if (item.pending_operation || item.pending_handoff || item.pending_bin_move)
       return 'Reconcile this item first';
     if (!this.titles[this.kind()]) return 'Unknown workflow';
+    if (this.kind() === 'reserve') {
+      if (!this.reservationList()) return 'Load an order before reserving items';
+      if (item.type !== 'tracked') return 'Only registered tracked items can be reserved';
+      if (item.reservation) return 'Item is already reserved';
+      if (!available(item) || item.qty !== 1 || item.warehouse_id !== this.pickWarehouse)
+        return 'Item is unavailable in the selected warehouse';
+      const line = this.reservationList()!.lines.find(line => line.product_id === item.product_id);
+      if (!line) return 'Product is not on this order';
+      const selected = codes.filter(
+        other =>
+          other !== code && this.api.context()!.state.items[other]?.product_id === item.product_id
+      ).length;
+      if (selected + 1 > line.remaining - line.pending - line.reserved)
+        return 'Reservation exceeds the remaining order quantity';
+      return '';
+    }
+    if (
+      item.reservation &&
+      !(this.kind() === 'consume' && item.reservation.order_id === this.pickOrder)
+    )
+      return 'Release the order reservation before using this item';
     if (this.kind() === 'checkin') {
       if (!item.checkout) return 'Item is not checked out';
     } else if (this.kind() === 'return') {
       if (item.checkout || !(item.consumed_units || item.status === 'consumed'))
         return 'No recorded consumption to return';
     } else {
-      if (!available(item)) return 'Item is unavailable for this workflow';
+      if (!available(item, this.kind() === 'consume' ? this.pickOrder : 0))
+        return 'Item is unavailable for this workflow';
       if (['correct', 'transfer'].includes(this.kind()) && item.type !== 'box')
         return 'Only containers are allowed in this workflow';
       if (['consume', 'checkout'].includes(this.kind()) && !(item.qty! > 0))
@@ -125,6 +148,7 @@ export class WorkflowComponent implements OnDestroy {
   protected clearPickList(): void {
     this.pickGeneration++;
     this.pickRows.set(null);
+    this.reservationList.set(null);
     this.codes.set([]);
     this.review.set(false);
   }
@@ -135,13 +159,18 @@ export class WorkflowComponent implements OnDestroy {
     const generation = ++this.pickGeneration;
     this.pickBusy.set(true);
     this.pickRows.set(null);
+    this.reservationList.set(null);
     this.codes.set([]);
     this.error.set('');
     try {
-      await this.api.command('pick-list-save', {
+      const list = await this.api.command<PickList>('pick-list-save', {
         order_id: this.pickOrder,
         warehouse_id: this.pickWarehouse,
       });
+      if (this.kind() === 'reserve') {
+        if (generation === this.pickGeneration) this.reservationList.set(list);
+        return;
+      }
       const rows = await this.api.read<PickRow[]>('picking', {
         order_id: this.pickOrder,
         warehouse_id: this.pickWarehouse,
@@ -156,6 +185,7 @@ export class WorkflowComponent implements OnDestroy {
   protected titles: Record<string, string> = {
     move: 'Move items',
     consume: 'Consume items',
+    reserve: 'Reserve items for order',
     checkout: 'Check out items',
     checkin: 'Check in items',
     return: 'Return items',
@@ -209,7 +239,7 @@ export class WorkflowComponent implements OnDestroy {
         if (!this.api.context()!.permissions.stock) this.postStock = false;
         if (code) this.prepare();
         if (
-          this.kind() === 'consume' &&
+          ['consume', 'reserve'].includes(this.kind()) &&
           this.api.context()!.permissions.orders &&
           query.get('order')
         ) {
@@ -255,7 +285,7 @@ export class WorkflowComponent implements OnDestroy {
       for (const code of codes) {
         const problem = this.validateScan(code, codes);
         if (problem) throw new Error(problem + ': ' + code);
-        if (this.pickOrder) {
+        if (this.pickOrder && this.kind() !== 'reserve') {
           const limit = this.pickRows()!
             .filter(row => row.code === code)
             .reduce((sum, row) => sum + row.take, 0);
@@ -263,7 +293,16 @@ export class WorkflowComponent implements OnDestroy {
             throw new Error('Quantity exceeds the pick list: ' + code);
         }
       }
-      if (this.kind() === 'transfer') {
+      if (this.kind() === 'reserve') {
+        await this.api.command('order-reserve', {
+          order_id: this.pickOrder,
+          warehouse_id: this.pickWarehouse,
+          codes,
+        });
+        this.results.set(
+          codes.map(code => ({ code, ok: true, message: 'Items reserved; stock unchanged' }))
+        );
+      } else if (this.kind() === 'transfer') {
         if (codes.length !== 2) throw new Error('Select exactly two containers');
         await this.api.command('box-transfer', {
           from: codes[0],

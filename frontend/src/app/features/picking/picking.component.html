@@ -66,6 +66,15 @@
           </button>
         }
         @if (orderType === 'salesorder' && api.can('picking')) {
+          @if (order && warehouse) {
+            <a
+              mat-stroked-button
+              routerLink="/workflow/reserve"
+              [queryParams]="{ order: order, warehouse: warehouse }"
+            >
+              {{ 'Reserve items for order' | t }}
+            </a>
+          }
           <button
             mat-stroked-button
             (click)="saveList()"
@@ -163,38 +172,68 @@
           }}
         </h2>
         <p>{{ 'Created' | t }}: {{ list.created_at | date: 'short' }}</p>
-        <table>
-          <thead>
-            <tr>
-              <th>{{ 'Product' | t }}</th>
-              <th>{{ 'Requested' | t }}</th>
-              <th>{{ 'QR picked' | t }}</th>
-              <th>{{ 'Pending' | t }}</th>
-              <th>{{ 'Manually fulfilled' | t }}</th>
-              <th>{{ 'Remaining' | t }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (line of list.lines; track line.product_id) {
+        <div class="table-scroll">
+          <table>
+            <thead>
               <tr>
-                <td>
-                  <owt-native-link
-                    type="product"
-                    [id]="line.product_id"
-                    [label]="
-                      api.context()!.products[line.product_id]?.ref || 'Product #' + line.product_id
-                    "
-                  />
-                </td>
-                <td>{{ line.requested }}</td>
-                <td>{{ line.picked }}</td>
-                <td>{{ line.pending }}</td>
-                <td>{{ line.manual }}</td>
-                <td>{{ line.remaining }}</td>
+                <th>{{ 'Product' | t }}</th>
+                <th>{{ 'Requested' | t }}</th>
+                <th>{{ 'QR picked' | t }}</th>
+                <th>{{ 'Pending' | t }}</th>
+                <th>{{ 'Reserved' | t }}</th>
+                <th>{{ 'Manually fulfilled' | t }}</th>
+                <th>{{ 'Remaining' | t }}</th>
               </tr>
+            </thead>
+            <tbody>
+              @for (line of list.lines; track line.product_id) {
+                <tr>
+                  <td>
+                    <owt-native-link
+                      type="product"
+                      [id]="line.product_id"
+                      [label]="
+                        api.context()!.products[line.product_id]?.ref ||
+                        'Product #' + line.product_id
+                      "
+                    />
+                  </td>
+                  <td>{{ line.requested }}</td>
+                  <td>{{ line.picked }}</td>
+                  <td>{{ line.pending }}</td>
+                  <td>{{ line.reserved || 0 }}</td>
+                  <td>{{ line.manual }}</td>
+                  <td>{{ line.remaining }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (reservedItems(list.order_id).length) {
+          <h3>{{ 'Order reservations' | t }}</h3>
+          <ul>
+            @for (item of reservedItems(list.order_id); track item.code) {
+              <li>
+                <a [routerLink]="['/items', item.code]">{{ api.itemName(item) }}</a>
+                {{ item.serial }}
+                @if (api.can('picking')) {
+                  <button
+                    mat-button
+                    (click)="releaseReservation(list.order_id, item.code)"
+                    [disabled]="
+                      busy() ||
+                      !!item.pending_operation ||
+                      !!item.pending_handoff ||
+                      !!item.pending_bin_move
+                    "
+                  >
+                    {{ 'Release reservation' | t }}
+                  </button>
+                }
+              </li>
             }
-          </tbody>
-        </table>
+          </ul>
+        }
         @if (list.status === 'manually_completed') {
           <p>
             {{ 'Manually completed' | t }}: {{ list.completed_at | date: 'short' }} ·
@@ -208,6 +247,13 @@
           </p>
         } @else if (list.status !== 'completed' && api.can('picking')) {
           <div class="actions no-print">
+            <a
+              mat-stroked-button
+              routerLink="/workflow/reserve"
+              [queryParams]="{ order: list.order_id, warehouse: list.warehouse_id }"
+            >
+              {{ 'Reserve items for order' | t }}
+            </a>
             @if (api.can('consume')) {
               <a
                 mat-stroked-button

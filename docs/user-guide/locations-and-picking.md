@@ -62,7 +62,31 @@ Select **Save pick list** to retain the requested product quantities and source 
 
 Use **Resume picking**, or **Pick with scanner safeguards** from a customer-order preview, to open consumption against that order. Loading a list also saves it. Only allocated QR labels in the selected warehouse are accepted, and quantities cannot exceed the allocation. The server checks again when committing each item, counting other operators' completed and pending picks. Reload when allocations change. Scanner checks also reject items ineligible for the selected workflow.
 
+## Reserve registered tracked items for a customer order
+
+1. Create the customer order and its product quantities in Dolibarr.
+2. In **Picking**, select the customer order and source warehouse, then select **Reserve items for order**. The same action is available on saved pick lists.
+3. Select **Load pick list**, then scan the OWT labels of the registered tracked items. Any available serial matching an outstanding product can be selected; reservations are not restricted to the preview's proposed QR labels. Unregistered labels and generic/container items cannot be reserved.
+4. Review the selection and select **Confirm operation**. The entire selection is reserved together; a rejected item leaves the selection unchanged. Reserving does not change stock, create shipments or mark the order delivered.
+5. **Saved pick lists** shows the reserved quantities and individual items. Select **Release reservation** beside an item to make it available again. Reservations survive refreshes and service restarts.
+
+Reserved items are excluded from other OWT order proposals, moves, employee checkout and metadata edits. The order's picking proposal prioritizes its own reserved items. **Resume picking** consumes the selected items for that order through the normal stock workflow. A reservation is retained while its stock operation is pending and is cleared only when consumption completes; reconcile an uncertain operation before releasing it. Reserving and releasing require the Picking permission and native customer-order access; consuming additionally requires the existing consumption/stock permissions.
+
+Reservations apply within OWT. Native Dolibarr pages and other modules can still change stock; refresh before picking. They do not automatically create a native shipment or track its fulfillment. Release reservations when an order is cancelled or its quantities change. Saved pick-list quantities remain the original snapshot; reservation and consumption writes additionally check current order requirements and count completed/pending OWT consumption across warehouses.
+
+### Native orders and generated PDFs
+
+Open the customer order's **Reserved / issued items** tab to see its registered items, serial numbers and current status. The native product lines, quantities, prices and totals stay unchanged.
+
+When a user with OWT inventory access and the **Print labels and inventory reports** permission generates a native sales-order PDF, OWT adds reserved and issued serials below the corresponding product description. Assignments are shown once per product, labelled as order totals when the same product appears on several lines. Issued serials come from completed OWT consumption recorded against that order.
+
+Native packing/delivery-note PDFs show only registered serials present in that shipment's selected native batches, or explicitly consumed against that shipment in OWT. Select the serials on the native shipment before generating its PDF. A partial shipment does not inherit all reservations from its source order, and reserving items does not create shipment batch assignments. PDF generation stops if OWT cannot load authorized serial assignments or their count exceeds the shipment quantity.
+
+Regenerate PDFs after reserving, releasing or issuing items; saved PDF files are not updated automatically. Keep product descriptions enabled in PDF generation options. Users without the required OWT permissions generate the normal native PDF without OWT serial annotations. Custom PDF models must call Dolibarr's standard `beforePDFCreation` hook and render product descriptions.
+
 ## Complete a list using untracked stock
+
+Release any order reservations before completing a list manually.
 
 When remaining quantities have been supplied from stock outside QR tracking, select **Complete manually**, enter a reason and select **Confirm manual completion**. This records the remaining quantities as manually fulfilled, retaining the user, time and reason. It does not register items or post stock movements; record any required native stock adjustment separately in Dolibarr. Resolve pending picks before completing manually. Completed lists cannot be picked again through the guarded workflow.
 

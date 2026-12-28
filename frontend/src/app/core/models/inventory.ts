@@ -56,6 +56,7 @@ export interface Item {
   created_at: string;
   updated_at?: string;
   checkout?: Loan;
+  reservation?: { order_id?: number };
   pending_operation?: Pending;
   pending_handoff?: Pending;
   consumption_log?: ConsumptionEntry[];
@@ -168,6 +169,7 @@ export interface PickList {
     requested: number;
     picked: number;
     pending: number;
+    reserved: number;
     manual: number;
     remaining: number;
   }[];
@@ -233,11 +235,12 @@ export interface ActionHistoryPage {
   page: number;
   page_size: number;
 }
-export function available(item: Item): boolean {
+export function available(item: Item, orderId = 0): boolean {
   return (
     item.type !== 'unassigned' &&
     item.status !== 'consumed' &&
     !item.checkout &&
+    (!item.reservation || (!!orderId && item.reservation.order_id === orderId)) &&
     !item.pending_handoff &&
     !item.pending_operation &&
     !item.pending_bin_move

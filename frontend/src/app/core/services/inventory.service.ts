@@ -24,10 +24,13 @@ export class InventoryService {
     if (!permissions?.use) return false;
     const key =
       (
-        { correct: 'adjust', transfer: 'adjust', checkout: 'loans', checkin: 'loans' } as Record<
-          string,
-          string
-        >
+        {
+          correct: 'adjust',
+          transfer: 'adjust',
+          checkout: 'loans',
+          checkin: 'loans',
+          reserve: 'picking',
+        } as Record<string, string>
       )[action] || action;
     return (
       !!permissions[key as keyof Bootstrap['permissions']] &&

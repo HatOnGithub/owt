@@ -58,7 +58,7 @@ function owt_operation_permission($action, $data = []) {
         'delete-unassigned' => 'delete',
         'physical-bin-move' => 'move',
         'count', 'box-transfer' => 'adjust',
-        'pick-list-save', 'pick-list-complete' => 'picking',
+        'pick-list-save', 'pick-list-complete', 'order-reserve', 'order-release' => 'picking',
         'native-recover', 'native-cancel', 'reconcile' => 'recover',
         'mapping', 'label-settings', 'location-configure', 'location-import' => 'manage',
         'workflow' => match ($data['kind'] ?? '') {
@@ -376,6 +376,12 @@ function owt_browser_inventory($db) {
                 : []);
         }
         $visible['consumption_log'] = [];
+        if (!empty($item['reservation'])) {
+            $orderId = (int) ($item['reservation']['order_id'] ?? 0);
+            $visible['reservation'] = (object) (owt_reference_visible($user, 'salesorder', $orderId)
+                ? array_intersect_key($item['reservation'], array_flip(['order_id']))
+                : []);
+        }
         foreach ($item['consumption_log'] ?? [] as $entry) {
             $log = array_intersect_key(
                 $entry,

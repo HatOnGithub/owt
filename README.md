@@ -14,6 +14,8 @@ Available under the [MIT License](LICENSE). Third-party dependencies retain thei
 - Warehouse moves, consumption, returns, quantity corrections and container transfers.
 - Movable physical bins with permanent QR labels, packing and recoverable whole-bin moves.
 - Employee checkout and checkin, location QR reports and saved customer-order pick lists with scanner safeguards and manual completion.
+- Scan registered tracked items to reserve them for a customer order without changing stock; release reservations or consume the items against that order later.
+- View reserved and issued items on native customer orders and generated order PDFs; packing PDFs show the serials assigned to that shipment.
 - Individual and bulk QR label creation, including DYMO LabelWriter 550 printing.
 - QR, Data Matrix, Code 128 and PDF417 labels/scanning with six-character identifiers that automatically expand to eight when full; both lengths remain readable, with barcode-aware 1D/2D print layouts.
 - Inventory search by name, QR ID, serial, product reference, tags and visible extra fields.

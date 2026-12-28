@@ -1,6 +1,13 @@
 <section class="scanner-page workflow-scanner">
   <h1>{{ title() | t }}</h1>
-  <p class="subtitle">{{ 'Scan, review and confirm. Each item is committed separately.' | t }}</p>
+  <p class="subtitle">
+    {{
+      (kind() === 'reserve'
+        ? 'Scan registered tracked items to reserve them together. Stock stays unchanged.'
+        : 'Scan, review and confirm. Each item is committed separately.'
+      ) | t
+    }}
+  </p>
   <nav class="scanner-steps" [attr.aria-label]="'Operation progress' | t">
     <span
       [class.current]="!review() && !results().length"
@@ -24,6 +31,9 @@
   <div class="scanner-context">
     <strong>{{ 'Operation' | t }}: {{ title() | t }}</strong>
     <span>{{ 'Selected' | t }}: {{ codes().length }}</span>
+    @if (pickOrder) {
+      <owt-native-link type="salesorder" [id]="pickOrder" [label]="'Customer order' | t" />
+    }
   </div>
   @if (kind() === 'checkout' && !(api.context()!.users | keyvalue).length) {
     <p class="alert">
@@ -61,24 +71,32 @@
             }
           </tbody>
         </table>
-        <p>
-          {{
-            'Failed operations do not undo previously completed items. Open an item to reconcile pending stock movements.'
-              | t
-          }}
-        </p>
+        @if (kind() !== 'reserve') {
+          <p>
+            {{
+              'Failed operations do not undo previously completed items. Open an item to reconcile pending stock movements.'
+                | t
+            }}
+          </p>
+        }
         <button action class="scanner-primary" mat-flat-button (click)="restart()">
           <fa-icon [icon]="icons.restart" aria-hidden="true" />
           {{ 'Start another round' | t }}
         </button>
       </owt-card>
     } @else if (!review()) {
-      @if (kind() === 'consume' && api.context()!.permissions.orders && api.can('picking')) {
+      @if (
+        ['consume', 'reserve'].includes(kind()) &&
+        api.context()!.permissions.orders &&
+        api.can('picking')
+      ) {
         <owt-card [title]="'Pick list safeguards' | t">
           <p>
             {{
-              'Optionally load a customer order pick list before scanning. Only listed QR labels and quantities will be accepted.'
-                | t
+              (kind() === 'reserve'
+                ? 'Load a customer order, then scan any available tracked items matching its products and remaining quantities.'
+                : 'Optionally load a customer order pick list before scanning. Only listed QR labels and quantities will be accepted.'
+              ) | t
             }}
           </p>
           <owt-lookup
@@ -101,6 +119,17 @@
           >
             {{ 'Load pick list' | t }}
           </button>
+          @if (reservationList(); as list) {
+            <p>{{ 'Reserved' | t }} / {{ 'Remaining' | t }}</p>
+            <ul>
+              @for (line of list.lines; track line.product_id) {
+                <li>
+                  {{ api.context()!.products[line.product_id]?.ref || line.product_id }}:
+                  {{ line.reserved }} / {{ line.remaining - line.pending }}
+                </li>
+              }
+            </ul>
+          }
           @if (pickRows(); as picks) {
             <p>
               <owt-native-link type="salesorder" [id]="pickOrder" [label]="'Order #' + pickOrder" />
@@ -370,11 +399,13 @@
           }
           <p class="alert">
             {{
-              (establishing()
-                ? 'This establishes an unknown QR container count only. Native stock will not change.'
-                : kind() === 'transfer'
-                  ? 'Contents move between Dolibarr lots. Both containers must share a product and warehouse; the warehouse total stays the same.'
-                  : 'Confirm the selected items and quantities before applying this operation. Native stock may change.'
+              (kind() === 'reserve'
+                ? 'Reservations hold items for this order without changing stock. Release them or consume them against this order later.'
+                : establishing()
+                  ? 'This establishes an unknown QR container count only. Native stock will not change.'
+                  : kind() === 'transfer'
+                    ? 'Contents move between Dolibarr lots. Both containers must share a product and warehouse; the warehouse total stays the same.'
+                    : 'Confirm the selected items and quantities before applying this operation. Native stock may change.'
               ) | t
             }}
           </p>
@@ -387,6 +418,7 @@
                 busy() ||
                 destinationBusy() ||
                 form.invalid ||
+                (kind() === 'reserve' && !reservationList()) ||
                 (!pickOrder && !!referenceType && !referenceId) ||
                 (kind() === 'checkout' && !person) ||
                 ((kind() === 'move' || kind() === 'return') && !warehouse)

@@ -160,7 +160,7 @@ function restrictedArea($actor,$feature,$id=0,$table='',$feature2='',$key='fk_so
 }
 """)
     commande = """<?php
-class Commande { public $entity=1,$ref='SO-0039',$lines=[]; public function __construct($db){} public function fetch($id){return (int)$id===39?1:-1;} public function fetch_lines(){$this->lines=[(object)['fk_product'=>3,'qty'=>3,'product_ref'=>'PART-003','product_label'=>'Fixture Part']];} }
+class Commande { public $id,$entity=1,$ref='SO-0039',$lines=[]; public function __construct($db){} public function fetch($id){$this->id=(int)$id;return (int)$id===39?1:-1;} public function fetch_lines(){$this->lines=[(object)['fk_product'=>3,'qty'=>3,'product_ref'=>'PART-003','product_label'=>'Fixture Part']];} }
 """
     manufacturing = """<?php
 class Mo {
@@ -211,6 +211,9 @@ function productlot_prepare_head($object){return [['/product/stock/productlot_ca
 """,
                             'core/lib/stock.lib.php': """<?php
 function stock_prepare_head($object){return [['/product/stock/card.php?id='.$object->id,'Warehouse','card'],['/custom/binloc/tab_warehouse_locations.php?id='.$object->id,'Binloc','binloc'],['/custom/owt/native.php?kind=warehouse&id='.$object->id,'QR entries','owt']];}
+""",
+                            'core/lib/order.lib.php': """<?php
+function commande_prepare_head($object){return [['/commande/card.php?id='.$object->id,'Order','order'],['/custom/owt/native.php?kind=salesorder&id='.$object->id,'Reserved / issued items','owt']];}
 """,
                             'custom/owt/hook_fixture.php': """<?php
 require __DIR__.'/../../main.inc.php';

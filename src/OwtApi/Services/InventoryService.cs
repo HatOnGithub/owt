@@ -48,7 +48,8 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
             "return" => "return",
             "count" or "correct" or "box-transfer" => "adjust",
             "checkout" or "checkin" => "loans",
-            "pick-list-save" or "pick-list-complete" => "picking",
+            "pick-list-save" or "pick-list-complete" or "order-reserve" or "order-release" =>
+                "picking",
             "resolve-mapping" => "loans",
             "mapping"
             or "import"
@@ -283,6 +284,8 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
                         ),
                     "pick-list-save" => PickLists.Save(s, data, actor),
                     "pick-list-complete" => PickLists.Complete(s, data, actor),
+                    "order-reserve" => OrderReservations.Change(s, data, actor, false),
+                    "order-release" => OrderReservations.Change(s, data, actor, true),
                     "physical-bin-create" => PhysicalBins.Create(s, data, actor),
                     "physical-bin-assign" => PhysicalBins.Assign(s, data),
                     "physical-bin-move-start" => PhysicalBins.StartMove(s, data, actor),
@@ -529,8 +532,12 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
             ?? throw new KeyNotFoundException("Unknown QR identifier");
     }
 
-    private static bool Available(JsonNode item) =>
+    private static bool Available(JsonNode item, int orderId = 0) =>
         item.S("type") != "unassigned"
+        && (
+            item["reservation"] is null
+            || (orderId > 0 && item["reservation"].I("order_id") == orderId)
+        )
         && item.S("status") != "consumed"
         && item["checkout"] is null
         && item["pending_handoff"] is null
@@ -924,6 +931,34 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
         var item = Item(state, data.S("code"));
         var kind = data.S("kind");
         var args = data["args"] as JsonObject ?? new JsonObject();
+        var orderId =
+            kind == "consume" && args.S("reference_type") == "salesorder"
+                ? args.I("reference_id")
+                : 0;
+        Require(
+            item["reservation"] is null
+                || (!handoff && orderId > 0 && item["reservation"].I("order_id") == orderId),
+            "Release the order reservation before using this item"
+        );
+        var reserved =
+            orderId > 0 ? OrderReservations.Reserved(state, orderId, item.I("product_id")) : 0;
+        if (reserved > 0 || item["reservation"] is not null)
+        {
+            var orderLines =
+                args["order_lines"] as JsonArray
+                ?? throw new InvalidOperationException(
+                    "Reload the order before consuming reserved items"
+                );
+            var order = Object(("order_id", orderId), ("lines", orderLines.Copy()));
+            var otherReservations = reserved - (item["reservation"] is not null ? 1 : 0);
+            Require(
+                args.I("quantity") > 0
+                    && args.I("quantity")
+                        <= OrderReservations.Remaining(state, order, item.I("product_id"))
+                            - otherReservations,
+                "Quantity exceeds the unreserved order allowance"
+            );
+        }
         var physicalBinMove = PhysicalBins.ValidateMove(state, item, kind, args);
         if (args["pick_list"] is JsonObject pickList)
         {
@@ -1052,7 +1087,7 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
         else
         {
             Require(
-                physicalBinMove || Available(item),
+                physicalBinMove || Available(item, orderId),
                 "Item is unassigned, consumed, checked out or pending"
             );
             switch (kind)
@@ -1071,6 +1106,8 @@ public sealed class InventoryService(IStateRepository repository) : IInventorySe
                     }
                     break;
                 case "consume":
+                    if (item["reservation"] is not null)
+                        patch["reservation"] = null;
                     var n = args.I("quantity");
                     Require(
                         pid > 0

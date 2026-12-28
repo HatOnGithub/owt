@@ -37,6 +37,7 @@ These are application contracts, not generic database access. Inspect `owt_api_g
 | `reconcile`, `native-recover`, `native-cancel`                       | Load persisted operation and query native evidence/receipts; never accept browser proof                                             |
 | `physical-bin-create`, `physical-bin-assign`, `physical-bin-move`    | Manage bin identity, metadata membership or resumable member moves                                                                  |
 | `pick-list-save`, `pick-list-complete`                               | Load trusted order requirements or record manual completion with reason                                                             |
+| `order-reserve`, `order-release`                                    | Atomically reserve/release registered tracked QRs for an accessible customer order without stock effects; require Picking             |
 | `mapping`, `label-settings`, `location-configure`, `location-import` | Apply configuration/administrative checks and prepared configuration data                                                           |
 
 Commands carry a form body containing `token` (Dolibarr's native token), `owt_token` (the module's session token) and `payload` (JSON). `owt_check_post()` validates the module token after native bootstrap checks. The gateway rejects payloads larger than 262144 bytes. It rebuilds command-specific data rather than forwarding the decoded object wholesale.

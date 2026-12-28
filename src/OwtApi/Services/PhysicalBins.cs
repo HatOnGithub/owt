@@ -109,6 +109,10 @@ public static class PhysicalBins
         foreach (var item in members)
         {
             Require(
+                item["reservation"] is null,
+                "Release order reservations before moving this bin"
+            );
+            Require(
                 item.S("type") != "unassigned"
                     && item.S("status") != "consumed"
                     && item["checkout"] is null

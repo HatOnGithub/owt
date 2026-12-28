@@ -38,6 +38,7 @@ class modOwt extends DolibarrModules {
                     'ordercard',
                     'mocard',
                     'expeditioncard',
+                    'pdfgeneration',
                 ],
             ],
         ];
@@ -62,6 +63,13 @@ class modOwt extends DolibarrModules {
                     '&id=__ID__',
             ];
         }
+        $this->tabs[] = [
+            'data' =>
+                'order:+owt:OWTOrderItems:owt@owt:' .
+                $warehouseRead .
+                ' && ($user->admin || $user->hasRight("commande", "lire"))' .
+                ':/owt/native.php?kind=salesorder&id=__ID__',
+        ];
         $this->tabs[] = [
             'data' =>
                 'stock:+owtlocations:Locations:owt@owt:' .
@@ -107,7 +115,7 @@ class modOwt extends DolibarrModules {
             'adjust',
         ];
         $this->rights[] = [50387112, 'Check out and check in employee loans', 'w', 0, 'loans'];
-        $this->rights[] = [50387113, 'Save and manually complete pick lists', 'w', 0, 'picking'];
+        $this->rights[] = [50387113, 'OWTReserveAndManagePickLists', 'w', 0, 'picking'];
         $this->rights[] = [50387114, 'Print labels and inventory reports', 'r', 0, 'print'];
         $this->rights[] = [
             50387115,

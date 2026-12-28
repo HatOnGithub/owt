@@ -276,17 +276,36 @@ public static class InventoryQueries
                         used[item.I("product_id")] =
                             used.GetValueOrDefault(item.I("product_id"))
                             + entry.I("quantity", entry.I("amount"));
+                // Reservations outside this proposal still hold the order's allowance.
+                if (
+                    item["reservation"].I("order_id") == data.I("order_id")
+                    && item["pending_operation"] is null
+                    && (
+                        !Visible(item, data.I("warehouse_id"))
+                        || item["checkout"] is not null
+                        || (visible is not null && !visible.Contains(item.S("code")))
+                    )
+                )
+                    used[item.I("product_id")] = used.GetValueOrDefault(item.I("product_id")) + 1;
             }
         var available = Items(state)
             .Where(i =>
                 Visible(i, data.I("warehouse_id"))
                 && (visible is null || visible.Contains(i.S("code")))
                 && i["checkout"] is null
-                && i.S("bin") != ""
+                && (
+                    i["reservation"] is null
+                    || (
+                        data.I("order_id") > 0
+                        && i["reservation"].I("order_id") == data.I("order_id")
+                    )
+                )
+                && (i.S("bin") != "" || i["reservation"] is not null)
                 && i.I("product_id") > 0
                 && (i.S("type") != "box" || i["qty"] is not null)
             )
-            .OrderBy(i => i.S("bin"), Natural)
+            .OrderBy(i => i["reservation"] is null ? 1 : 0)
+            .ThenBy(i => i.S("bin"), Natural)
             .ThenBy(i => i.S("code"), Natural)
             .Select(i => new Allocation(i, i.S("type") == "box" ? i.I("qty") : 1))
             .ToList();

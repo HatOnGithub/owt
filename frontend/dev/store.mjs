@@ -28,8 +28,9 @@ const quantity = (value, minimum = 0) => {
   );
   return value;
 };
-const usable = item =>
+const usable = (item, orderId = 0) =>
   item.type !== 'unassigned' &&
+  (!item.reservation || (orderId > 0 && item.reservation.order_id === orderId)) &&
   item.status !== 'consumed' &&
   !item.checkout &&
   !item.pending_operation &&
@@ -311,14 +312,22 @@ export class MockStore {
             if (log.reference_type === 'salesorder' && log.reference_id === order.id)
               used.set(item.product_id, (used.get(item.product_id) || 0) + log.quantity);
           }
+          if (
+            item.reservation?.order_id === order.id &&
+            !item.pending_operation &&
+            (item.warehouse_id !== warehouse || !usable(item, order.id))
+          )
+            used.set(item.product_id, (used.get(item.product_id) || 0) + 1);
         }
       }
       const available = Object.values(data.state.items)
-        .sort((a, b) => a.bin.localeCompare(b.bin))
+        .sort(
+          (a, b) => Number(!a.reservation) - Number(!b.reservation) || a.bin.localeCompare(b.bin)
+        )
         .filter(
           item =>
-            usable(item) &&
-            item.bin &&
+            usable(item, type === 'salesorder' ? order.id : 0) &&
+            (item.bin || item.reservation) &&
             item.qty !== null &&
             !item.checkout &&
             !item.pending_handoff &&
@@ -338,7 +347,7 @@ export class MockStore {
               remaining <= 0 ||
               item.product_id !== line.product_id ||
               item.warehouse_id !== warehouse ||
-              !usable(item) ||
+              !usable(item, type === 'salesorder' ? order.id : 0) ||
               item.qty === null
             )
               continue;
@@ -365,7 +374,11 @@ export class MockStore {
   }
 
   pickProgress(list) {
-    const lines = list.lines.map(line => {
+    const products = new Map();
+    for (const line of list.lines)
+      products.set(line.product_id, (products.get(line.product_id) || 0) + line.qty);
+    const lines = [...products].map(([product_id, qty]) => {
+      const line = { product_id, qty };
       const picked = Object.values(this.data.state.items)
         .filter(item => item.product_id === line.product_id)
         .flatMap(item => item.consumption_log || [])
@@ -385,6 +398,12 @@ export class MockStore {
         requested: line.qty,
         picked,
         pending: 0,
+        reserved: Object.values(this.data.state.items).filter(
+          item =>
+            item.product_id === line.product_id &&
+            item.reservation?.order_id === list.order_id &&
+            !item.pending_operation
+        ).length,
         manual,
         remaining: Math.max(0, line.qty - picked - manual),
       };
@@ -394,7 +413,7 @@ export class MockStore {
         ? list.status
         : lines.every(line => !line.remaining)
           ? 'completed'
-          : lines.some(line => line.picked)
+          : lines.some(line => line.picked || line.reserved)
             ? 'in_progress'
             : 'open';
     return { ...list, lines, status };
@@ -467,6 +486,8 @@ export class MockStore {
         item.checkout = users[raw.checkout.user_id]
           ? pick(raw.checkout, ['user_id', 'reason', 'at', 'origin_warehouse_id'])
           : {};
+      if (raw.reservation)
+        item.reservation = this.permissions().orders ? pick(raw.reservation, ['order_id']) : {};
       item.consumption_log = (raw.consumption_log || []).map(entry => {
         const log = pick(entry, ['at', 'kind', 'quantity', 'reason', 'stock_posted']);
         if (entry.reference_type && entry.reference_id) {
@@ -693,6 +714,8 @@ export class MockStore {
         'physical-bin-move': 'move',
         'pick-list-save': 'picking',
         'pick-list-complete': 'picking',
+        'order-reserve': 'picking',
+        'order-release': 'picking',
         'native-recover': 'recover',
         'native-cancel': 'recover',
         reconcile: 'recover',
@@ -1047,6 +1070,56 @@ export class MockStore {
       state.location_label_settings[payload.warehouse_id] = { ...payload.format, enabled: true };
       return true;
     }
+    if (action === 'order-reserve' || action === 'order-release') {
+      const order = this.data.orders.find(order => order.id === Number(payload.order_id));
+      requireValue(order, 'Unknown customer order');
+      const codes = payload.codes;
+      requireValue(
+        Array.isArray(codes) &&
+          codes.length > 0 &&
+          codes.length <= 200 &&
+          new Set(codes).size === codes.length,
+        'Scan between 1 and 200 items'
+      );
+      if (action === 'order-reserve') this.mutate('pick-list-save', payload);
+      for (const code of codes) {
+        const item = this.item(code);
+        requireValue(
+          !item.pending_operation && !item.pending_handoff && !item.pending_bin_move,
+          'Reconcile this item first'
+        );
+        if (action === 'order-release') {
+          requireValue(
+            item.reservation?.order_id === order.id,
+            'Item is not reserved for this order'
+          );
+          delete item.reservation;
+          continue;
+        }
+        requireValue(
+          item.type === 'tracked' &&
+            usable(item, order.id) &&
+            item.qty === 1 &&
+            item.warehouse_id === Number(payload.warehouse_id),
+          'Only available registered tracked items in this warehouse can be reserved'
+        );
+        if (item.reservation) continue;
+        const progress = this.pickProgress(this.data.state.pick_lists[order.id]);
+        const line = progress.lines.find(line => line.product_id === item.product_id);
+        const liveQuantity = order.lines
+          .filter(line => line.product_id === item.product_id)
+          .reduce((sum, line) => sum + line.qty, 0);
+        requireValue(
+          progress.status !== 'manually_completed' &&
+            line &&
+            Math.min(line.requested, liveQuantity) - line.picked - line.pending - line.reserved >=
+              1,
+          'Reservation exceeds the remaining order quantity'
+        );
+        item.reservation = { order_id: order.id, at: new Date().toISOString(), user_id: 7 };
+      }
+      return { order_id: order.id, codes };
+    }
     if (action === 'pick-list-save' || action === 'pick-list-complete') {
       const order = this.data.orders.find(order => order.id === Number(payload.order_id));
       requireValue(order, 'Unknown customer order');
@@ -1064,6 +1137,10 @@ export class MockStore {
       } else {
         const list = this.data.state.pick_lists[order.id];
         requireValue(list, 'Save the pick list first');
+        requireValue(
+          !Object.values(state.items).some(item => item.reservation?.order_id === order.id),
+          'Release order reservations before manual completion'
+        );
         requireValue(
           ['open', 'in_progress'].includes(this.pickProgress(list).status),
           'Pick list is already complete'
@@ -1137,6 +1214,43 @@ export class MockStore {
       );
       payload = { ...payload, reference_type: 'salesorder', reference_id: payload.pick_order_id };
     }
+    requireValue(
+      !item.reservation ||
+        (kind === 'consume' &&
+          payload.reference_type === 'salesorder' &&
+          item.reservation.order_id === Number(payload.reference_id)),
+      'Release the order reservation before using this item'
+    );
+    const orderId = payload.reference_type === 'salesorder' ? Number(payload.reference_id) : 0;
+    const reserved = Object.values(this.data.state.items).filter(
+      other =>
+        other.product_id === item.product_id &&
+        other.reservation?.order_id === orderId &&
+        !other.pending_operation
+    ).length;
+    if (kind === 'consume' && orderId && (reserved || item.reservation)) {
+      const order = this.data.orders.find(order => order.id === orderId);
+      requireValue(order, 'Unknown customer order');
+      const list = this.data.state.pick_lists?.[orderId] || {
+        order_id: orderId,
+        lines: order.lines,
+      };
+      const line = this.pickProgress(list).lines.find(line => line.product_id === item.product_id);
+      const liveQuantity = order.lines
+        .filter(line => line.product_id === item.product_id)
+        .reduce((sum, line) => sum + line.qty, 0);
+      requireValue(
+        list.status !== 'manually_completed' &&
+          line &&
+          units <=
+            Math.min(line.requested, liveQuantity) -
+              line.picked -
+              line.pending -
+              reserved +
+              (item.reservation ? 1 : 0),
+        'Quantity exceeds the unreserved order allowance'
+      );
+    }
     if (kind === 'move') Object.assign(item, this.location(payload.warehouse_id, payload.levels));
     if (kind === 'consume') {
       requireValue(
@@ -1146,6 +1260,7 @@ export class MockStore {
       item.qty -= units;
       item.consumed_units = (item.consumed_units || 0) + units;
       item.status = item.qty ? 'in_stock' : 'consumed';
+      delete item.reservation;
     }
     if (kind === 'return') {
       requireValue((item.consumed_units || 0) >= units, 'Quantity exceeds consumed units');
